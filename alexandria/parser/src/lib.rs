@@ -1,3 +1,5 @@
+#![feature(iterator_try_collect)]
+
 pub mod expr;
 pub mod item;
 pub mod stmt;
@@ -36,7 +38,10 @@ keywords! {
     SUM = "sum",
     FUNC = "func",
     PUBLIC = "pub",
-    IMPORT = "import"
+    IMPORT = "import",
+    STATIC = "static",
+    CONST = "const",
+    MODULE = "module"
 }
 
 #[derive(Clone, Debug)]

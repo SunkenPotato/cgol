@@ -2,12 +2,66 @@ use diagnostic::Diagnostic;
 use lexer::{Intern, TokenKind};
 use span::{Span, Spanned};
 
-use crate::{DECL, Parse, ParseError, expr::Expr};
+use crate::{
+    DECL, MODULE, Parse, ParseError,
+    expr::Expr,
+    item::{Item, Visibility},
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InlineModule {
+    pub items: Vec<Spanned<Item>>,
+}
+
+impl Parse for InlineModule {
+    fn is_ok(&self) -> bool {
+        self.items.iter().all(|x| x.item.is_ok())
+    }
+
+    fn parse<'diag, 'source, 'index>(
+        mut guard: crate::ParseGuard<'diag, 'source, 'index>,
+    ) -> crate::ParseResult<Self> {
+        Ok(InlineModule {
+            items: std::iter::repeat_with(|| guard.spanning(Item::parse)).try_collect()?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Module {
+    pub vis: Spanned<Visibility>,
+    pub ident: Spanned<Intern<str>>,
+    pub module: InlineModule,
+}
+
+impl Parse for Module {
+    fn is_ok(&self) -> bool {
+        self.vis.item.is_ok() && self.module.is_ok()
+    }
+
+    fn parse<'diag, 'source, 'index>(
+        mut guard: crate::ParseGuard<'diag, 'source, 'index>,
+    ) -> crate::ParseResult<Self> {
+        let vis = guard.spanning(Visibility::parse)?;
+        let kw = guard.next_require(TokenKind::Ident)?;
+        if kw.item.symbol != *MODULE {
+            return Err(ParseError::ExpectedKw(*MODULE, kw.span));
+        }
+
+        let ident = guard.next_require(TokenKind::Ident)?.map(|x| x.symbol);
+        guard.next_require(TokenKind::LCurly)?;
+        let module = guard.with(InlineModule::parse)?;
+        guard.next_require(TokenKind::RCurly)?;
+
+        Ok(Self { vis, ident, module })
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Binding(Binding),
     ExprSemi(Expr),
+    Item(Item),
 }
 
 impl Parse for Stmt {
@@ -15,20 +69,23 @@ impl Parse for Stmt {
         match self {
             Self::Binding(v) => v.is_ok(),
             Self::ExprSemi(v) => v.is_ok(),
+            Self::Item(v) => v.is_ok(),
         }
     }
 
     fn parse<'diag, 'source, 'index>(
         mut guard: crate::ParseGuard<'diag, 'source, 'index>,
     ) -> crate::ParseResult<Self> {
-        guard.with(Binding::parse).map(Self::Binding).or_else(|_| {
-            guard
-                .with(|mut g| {
-                    let expr = g.with(Expr::parse);
-                    g.next_require(TokenKind::Semicolon)?;
-                    Ok(expr)
-                })?
-                .map(Self::ExprSemi)
+        guard.with(Item::parse).map(Self::Item).or_else(|_| {
+            guard.with(Binding::parse).map(Self::Binding).or_else(|_| {
+                guard
+                    .with(|mut g| {
+                        let expr = g.with(Expr::parse);
+                        g.next_require(TokenKind::Semicolon)?;
+                        Ok(expr)
+                    })?
+                    .map(Self::ExprSemi)
+            })
         })
     }
 }

@@ -2,8 +2,10 @@ use lexer::{Intern, TokenKind};
 use span::Spanned;
 
 use crate::{
-    FUNC, IMPORT, PRODUCT, PUBLIC, Parse, ParseError, ParseGuard, ParseResult, Path, SUM,
-    expr::Block,
+    CONST, FUNC, IMPORT, PRODUCT, PUBLIC, Parse, ParseError, ParseGuard, ParseResult, Path, STATIC,
+    SUM,
+    expr::{Block, Expr},
+    stmt::Module,
 };
 
 type Generics = Option<Spanned<Vec<Spanned<Intern<str>>>>>;
@@ -14,6 +16,9 @@ pub enum Item {
     ProductDef(ProductDef),
     SumDef(SumDef),
     Import(Path),
+    StaticDef(GlobalDef),
+    ConstDef(GlobalDef),
+    Module(Module),
 }
 
 impl Parse for Item {
@@ -23,6 +28,9 @@ impl Parse for Item {
             Self::Import(v) => v.is_ok(),
             Self::ProductDef(v) => v.is_ok(),
             Self::SumDef(v) => v.is_ok(),
+            Self::StaticDef(v) => v.is_ok(),
+            Self::ConstDef(v) => v.is_ok(),
+            Self::Module(v) => v.is_ok(),
         }
     }
 
@@ -32,9 +40,82 @@ impl Parse for Item {
         guard
             .with(FnDef::parse)
             .map(Self::FnDef)
+            .or_else(|_| guard.with(Module::parse).map(Self::Module))
+            .or_else(|_| {
+                guard
+                    .with(GlobalDef::parser(GlobalDefKind::Const))
+                    .map(Self::ConstDef)
+            })
+            .or_else(|_| {
+                guard
+                    .with(GlobalDef::parser(GlobalDefKind::Static))
+                    .map(Self::ConstDef)
+            })
             .or_else(|_| guard.with(ProductDef::parse).map(Self::ProductDef))
             .or_else(|_| guard.with(SumDef::parse).map(Self::SumDef))
             .or_else(|_| guard.with(parse_import).map(Self::Import))
+    }
+}
+
+#[derive(PartialEq, Clone, Debug)]
+pub struct GlobalDef {
+    pub vis: Spanned<Visibility>,
+    pub kind: GlobalDefKind,
+    pub ident: Spanned<Intern<str>>,
+    pub ty: Spanned<Type>,
+    pub value: Spanned<Expr>,
+}
+
+#[derive(PartialEq, Clone, Copy, Debug)]
+pub enum GlobalDefKind {
+    Static,
+    Const,
+}
+
+impl GlobalDef {
+    pub fn parser(kind: GlobalDefKind) -> impl Fn(ParseGuard) -> ParseResult<GlobalDef> {
+        let def_kw = match kind {
+            GlobalDefKind::Const => *CONST,
+            GlobalDefKind::Static => *STATIC,
+        };
+
+        move |mut guard| {
+            let vis = guard.spanning(Visibility::parse)?;
+            let kw = guard.next_require(TokenKind::Ident)?;
+
+            if kw.item.symbol != def_kw {
+                return Err(ParseError::ExpectedKw(def_kw, kw.span));
+            }
+
+            let ident = guard.next_require(TokenKind::Ident)?.map(|x| x.symbol);
+            guard.next_require(TokenKind::Colon)?;
+
+            let ty = guard.spanning(Type::parse)?;
+            guard.next_require(TokenKind::Equal)?;
+
+            let value = guard.spanning(Expr::parse)?;
+            guard.next_require(TokenKind::Semicolon)?;
+
+            Ok(GlobalDef {
+                vis,
+                kind,
+                ident,
+                ty,
+                value,
+            })
+        }
+    }
+}
+
+impl Parse for GlobalDef {
+    fn is_ok(&self) -> bool {
+        self.vis.item.is_ok() && self.ty.item.is_ok() && self.value.item.is_ok()
+    }
+
+    fn parse<'diag, 'source, 'index>(
+        _guard: ParseGuard<'diag, 'source, 'index>,
+    ) -> ParseResult<Self> {
+        unimplemented!()
     }
 }
 
@@ -332,7 +413,10 @@ mod tests {
 
     use crate::{
         Segment, assert_eq,
-        expr::{BaseExpr, BinaryExpr, BinaryOp, Expr},
+        expr::{
+            BaseExpr, BinaryExpr, BinaryOp, Expr,
+            literal::{IntegerLiteral, Literal},
+        },
     };
 
     use super::*;
@@ -561,6 +645,32 @@ mod tests {
                         ),
                     ],
                     is_fully_qualified: false,
+                }),
+            ),
+        )
+    }
+
+    #[test]
+    fn parse_global() {
+        assert_eq(
+            "const X: u32 = 5;",
+            Spanned::new(
+                Span::new(0, 17),
+                Item::ConstDef(GlobalDef {
+                    vis: Spanned::new(Span::new(0, 0), Visibility::Private),
+                    kind: GlobalDefKind::Const,
+                    ident: Spanned::new(Span::new(6, 7), Intern::from("X")),
+                    ty: Spanned::new(
+                        Span::new(9, 12),
+                        Type {
+                            path: Path::single(Spanned::new(Span::new(9, 12), Intern::from("u32"))),
+                            generics: None,
+                        },
+                    ),
+                    value: Spanned::new(
+                        Span::new(15, 16),
+                        Expr::Base(BaseExpr::Literal(Literal::Int(IntegerLiteral::Ok(5)))),
+                    ),
                 }),
             ),
         )
