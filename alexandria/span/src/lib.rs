@@ -21,7 +21,8 @@ pub struct Span {
 }
 
 impl Span {
-    pub const fn new(start: u32, stop: u32) -> Self {
+    #[track_caller]
+    pub fn new(start: u32, stop: u32) -> Self {
         debug_assert!(stop >= start);
 
         Self { start, stop }

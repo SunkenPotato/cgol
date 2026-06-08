@@ -139,8 +139,6 @@ impl Diagnostics {
                     line.len() as u32
                 };
 
-                dbg!(underline_start, underline_stop);
-
                 write!(sink, "----- | ")?;
                 for _ in 0..underline_start {
                     write!(sink, " ")?;

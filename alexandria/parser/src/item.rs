@@ -414,9 +414,10 @@ mod tests {
     use crate::{
         Segment, assert_eq,
         expr::{
-            BaseExpr, BinaryExpr, BinaryOp, Expr,
-            literal::{IntegerLiteral, Literal},
+            BaseExpr, BinaryExpr, BinaryOp, Expr, FnCall,
+            literal::{IntegerLiteral, Literal, StringLiteral},
         },
+        stmt::Stmt,
     };
 
     use super::*;
@@ -670,6 +671,47 @@ mod tests {
                     value: Spanned::new(
                         Span::new(15, 16),
                         Expr::Base(BaseExpr::Literal(Literal::Int(IntegerLiteral::Ok(5)))),
+                    ),
+                }),
+            ),
+        )
+    }
+
+    #[test]
+    fn parse_fn_def_main() {
+        assert_eq(
+            "func main {} { println(\"H\"); }",
+            Spanned::new(
+                Span::new(0, 30),
+                Item::FnDef(FnDef {
+                    vis: Spanned::new(Span::new(0, 0), Visibility::Private),
+                    ident: Spanned::new(Span::new(5, 9), Intern::from("main")),
+                    generics: None,
+                    args: vec![],
+                    ret_ty: None,
+                    block: Spanned::new(
+                        Span::new(13, 30),
+                        Block {
+                            stmts: vec![Spanned::new(
+                                Span::new(15, 28),
+                                Stmt::ExprSemi(Expr::Base(BaseExpr::FnCall(FnCall {
+                                    object: Box::new(
+                                        Path::single(Spanned::new(
+                                            Span::new(15, 22),
+                                            Intern::from("println"),
+                                        ))
+                                        .map(BaseExpr::Path),
+                                    ),
+                                    args: vec![Spanned::new(
+                                        Span::new(23, 26),
+                                        Expr::Base(BaseExpr::Literal(Literal::Str(
+                                            StringLiteral::Ok(Intern::from("H")),
+                                        ))),
+                                    )],
+                                }))),
+                            )],
+                            tail: None,
+                        },
                     ),
                 }),
             ),

@@ -1,4 +1,3 @@
-use diagnostic::Diagnostic;
 use lexer::{Intern, TokenKind};
 use span::{Span, Spanned};
 
@@ -451,13 +450,13 @@ pub struct Block {
 impl Parse for Block {
     fn is_ok(&self) -> bool {
         self.stmts.iter().all(|x| x.item.is_ok())
-            && self.tail.as_ref().is_some_and(|x| x.item.is_ok())
+            && self.tail.as_ref().is_none_or(|x| x.item.is_ok())
     }
 
     fn parse<'diag, 'source, 'index>(
         mut guard: ParseGuard<'diag, 'source, 'index>,
     ) -> ParseResult<Self> {
-        let opening = guard.next_require(TokenKind::LCurly)?;
+        guard.next_require(TokenKind::LCurly)?;
         let mut stmts = vec![];
         loop {
             if let Ok(b) = guard.spanning(Binding::parse) {
@@ -465,29 +464,21 @@ impl Parse for Block {
                 continue;
             }
 
-            let mut expr = guard.spanning(Expr::parse)?;
-            if let Ok(v) = guard.next_require(TokenKind::Semicolon) {
-                expr.span = expr.span.extend(v.span);
-                stmts.push(expr.map(Stmt::ExprSemi));
-                continue;
-            }
+            let tail = if let Ok(mut expr) = guard.spanning(Expr::parse) {
+                if let Ok(v) = guard.next_require(TokenKind::Semicolon) {
+                    expr.span = expr.span.extend(v.span);
+                    stmts.push(expr.map(Stmt::ExprSemi));
+                    continue;
+                } else {
+                    Some(Box::new(expr))
+                }
+            } else {
+                None
+            };
 
-            if let Err(e) = guard.next_require(TokenKind::RCurly) {
-                guard.diagnostics.push(
-                    Diagnostic::error(
-                        Span::new(expr.span.stop() - 1, expr.span.stop()),
-                        "expected closing delimiter ('}') here",
-                        Some("add a '}' here".to_owned()),
-                    )
-                    .with_secondary(opening.span),
-                );
-                return Err(e);
-            }
+            guard.next_require(TokenKind::RCurly)?;
 
-            return Ok(Self {
-                stmts,
-                tail: Some(Box::new(expr)),
-            });
+            return Ok(Self { stmts, tail });
         }
     }
 }
@@ -897,6 +888,20 @@ mod tests {
                     Span::new(6, 7),
                     Expr::Base(BaseExpr::Literal(Literal::Int(IntegerLiteral::Ok(5)))),
                 ))))),
+            ),
+        )
+    }
+
+    #[test]
+    fn parse_empty_block() {
+        assert_eq(
+            "{}",
+            Spanned::new(
+                Span::new(0, 2),
+                Expr::Base(BaseExpr::Block(Block {
+                    stmts: vec![],
+                    tail: None,
+                })),
             ),
         )
     }

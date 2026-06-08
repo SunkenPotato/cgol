@@ -1,10 +1,8 @@
-#![feature(iterator_try_collect)]
-
 pub mod expr;
 pub mod item;
 pub mod stmt;
 
-use diagnostic::Diagnostics;
+use diagnostic::{Diagnostic, Diagnostics};
 use lexer::{Intern, Token, TokenKind, stream::TokenStream};
 use smallvec::SmallVec;
 use span::{Span, Spanned, source::SourceIdx};
@@ -51,6 +49,30 @@ pub enum ParseError {
     InternalParseError,
 }
 
+impl ParseError {
+    pub fn display(&self, diag: &mut Diagnostics) {
+        match self {
+            ParseError::ExpectedKw(kw, span) => {
+                diag.push(Diagnostic::error(
+                    *span,
+                    format!("expected keyword '{kw}'"),
+                    None,
+                ));
+            }
+            ParseError::TokenMismatch(tokens, span) => {
+                let msg = if tokens.len() > 1 {
+                    format!("expected one of {tokens:?}")
+                } else {
+                    format!("expected {:?}", tokens[0])
+                };
+
+                diag.push(Diagnostic::error(*span, msg, None));
+            }
+            ParseError::InternalParseError => unimplemented!(),
+        }
+    }
+}
+
 pub struct Parser<'s, 'd> {
     tokens: &'s [Spanned<Token>],
     pub source_idx: SourceIdx,
@@ -79,6 +101,7 @@ impl<'s, 'd> Parser<'s, 'd> {
     }
 }
 
+#[derive(Debug)]
 pub struct ParseGuard<'d, 's, 'i> {
     diagnostics: &'d mut Diagnostics,
     index: &'i mut usize,

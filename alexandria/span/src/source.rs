@@ -126,41 +126,48 @@ impl SourceFile {
 
     pub fn context(&self, span: Span) -> Option<&str> {
         let start = match self.newlines.binary_search(&span.start) {
-            Ok(v) => self.newlines.get(v.saturating_sub(1)).copied().unwrap_or(0),
+            Ok(v) => self
+                .newlines
+                .get(v.saturating_sub(1))
+                .copied()
+                .map(|nl| nl + 1)
+                .unwrap_or(0),
             Err(e) => self
                 .newlines
                 .get(e.saturating_sub(1))
                 .copied()
-                .map(|v| v + 1)
+                .map(|nl| nl + 1)
                 .unwrap_or(0),
         };
 
         let stop = match self.newlines.binary_search(&span.stop) {
-            Ok(v) => self.newlines.get(v + 1).copied().unwrap_or(span.stop),
+            Ok(v) => self.newlines[v],
             Err(e) => self.newlines.get(e).copied().unwrap_or(span.stop),
         };
 
+        let (start, stop) = (start.min(stop), start.max(stop));
         self.region(Span::new(start, stop))
     }
 
-    /// Get the line and column of the given position.
     pub fn line_col(&self, pos: u32) -> Option<LineCol> {
-        let line = match self.newlines.binary_search(&pos) {
-            Ok(v) => v,
-            Err(e) => e,
-        } + 1;
+        if pos as usize > self.contents.len() {
+            return None;
+        }
 
-        let column = pos
-            - self
-                .newlines
-                .get(line - 1)
-                .copied()
-                .map(|nl| nl + 1)
-                .unwrap_or(0);
+        let line = match self.newlines.binary_search(&pos) {
+            Ok(v) => v + 1,
+            Err(e) => e,
+        };
+
+        let line_start = if line == 0 {
+            0
+        } else {
+            self.newlines[line - 1] + 1
+        };
 
         Some(LineCol {
-            line: line as u32,
-            column,
+            line: line as u32 + 1,
+            column: pos - line_start,
         })
     }
 }

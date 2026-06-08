@@ -21,9 +21,13 @@ impl Parse for InlineModule {
     fn parse<'diag, 'source, 'index>(
         mut guard: crate::ParseGuard<'diag, 'source, 'index>,
     ) -> crate::ParseResult<Self> {
-        Ok(InlineModule {
-            items: std::iter::repeat_with(|| guard.spanning(Item::parse)).try_collect()?,
-        })
+        let mut items = vec![];
+
+        while let Ok(item) = guard.spanning(Item::parse) {
+            items.push(item);
+        }
+
+        Ok(InlineModule { items })
     }
 }
 
